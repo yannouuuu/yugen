@@ -31,7 +31,7 @@ L'élégance de ce qui ne se montre pas.
 Arch / Omarchy, Debian / Ubuntu et Fedora.
 
 ```bash
-git clone https://github.com/<yann>/yugen
+git clone https://github.com/yannouuuu/yugen
 cd yugen
 ./install.sh
 ```
