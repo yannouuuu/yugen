@@ -13,14 +13,29 @@
   "Mode d'installation : `omarchy' ou `standalone'.")
 (let ((env-file (expand-file-name ".yugen-env" (dir!))))
   (when (file-exists-p env-file)
-    (setq +yugen-env
-          (if (string-match-p
-               "omarchy"
-               (with-temp-buffer
-                 (insert-file-contents env-file)
-                 (buffer-string)))
-              'omarchy
-            'standalone))))
+    (with-temp-buffer
+      (insert-file-contents env-file)
+      (goto-char (point-min))
+      (when (re-search-forward "^YUGEN_ENV=\"\\([^\"]+\\)\"" nil t)
+        (setq +yugen-env
+              (if (equal (match-string 1) "omarchy") 'omarchy 'standalone))))))
+
+;; ── Binaires utilisateur (~/.local) ─────────────────────────────────
+;; En mode d'installation « utilisateur » (sans sudo), les serveurs LSP
+;; et les outils vivent dans ~/.local/bin et ~/.local/share/npm/bin.
+;; On les expose à exec-path pour qu'eglot les trouve même si le shell
+;; n'a pas encore rechargé son PATH.
+(defun +yugen/add-exec-path (dir)
+  "Ajoute DIR à `exec-path' et à PATH s'il existe et n'y figure pas."
+  (when (file-directory-p dir)
+    (add-to-list 'exec-path dir)
+    (let ((path (or (getenv "PATH") "")))
+      (unless (member dir (split-string path ":" t))
+        (setenv "PATH" (concat dir ":" path))))))
+
+(dolist (dir (list (expand-file-name "~/.local/bin")
+                   (expand-file-name "~/.local/share/npm/bin")))
+  (+yugen/add-exec-path dir))
 
 ;; ── Typographie ─────────────────────────────────────────────────────
 (setq doom-font (font-spec :family "JetBrainsMono Nerd Font" :size 14 :weight 'medium)

@@ -36,20 +36,73 @@ cd yugen
 ./install.sh
 ```
 
-The installer (gum):
+The installer asks a single question first: **how** to install.
 
-- installs dependencies (packages, LSP servers, Nerd Fonts) ;
-- offers a timestamped backup of existing configurations ;
+| Mode | What it does |
+|---|---|
+| **User** | everything in `~/.local`, **no sudo at all** |
+| **System** | packages through `pacman` / `apt` / `dnf` (sudo required) |
+
+Both are available as flags: `./install.sh --no-sudo` and `./install.sh --system`.
+
+Whatever the mode, the installer:
+
+- never deletes anything without an explicit yes — existing configurations are
+  moved to a timestamped backup under `~/.local/share/yugen/backups/`;
 - detects Omarchy and delegates theming to
   [omarchy-emacs](https://github.com/scottjones/omarchy-emacs),
-  otherwise applies the standalone yugen theme ;
+  otherwise applies the standalone yugen theme;
 - runs `doom sync` and leaves you with a clean screen.
+
+### Interface
+
+The installer embeds its own terminal UI — arrow keys, `j`/`k`, digits, Enter,
+animated spinners, framed panels — written in pure bash. **It has no
+dependency: gum is not required.** gum remains available as an optional skin
+(`--ui=gum`), and `--ui=plain` produces line-by-line output for logs or CI.
+
+### No sudo? Use the user mode
+
+```bash
+./install.sh --no-sudo
+```
+
+Everything stays inside your home directory:
+
+- Doom in `~/.config/emacs`, configuration symlinked to `~/.config/doom`;
+- `ripgrep` and `fd` as static binaries in `~/.local/bin`;
+- LSP servers (`pyright`, `typescript-language-server`) installed with
+  `npm --prefix ~/.local/share/npm`, then linked into `~/.local/bin`;
+- `sqls` (PostgreSQL LSP) compiled with `go install` when Go is available;
+- JetBrainsMono Nerd Font downloaded into `~/.local/share/fonts`;
+- `~/.local/bin` appended to your shell rc files (once, idempotently).
+
+`doom/config.el` adds `~/.local/bin` and `~/.local/share/npm/bin` to
+`exec-path`, so eglot finds those servers even before the shell reloads.
+
+Anything that genuinely requires an administrator — Emacs itself, a C compiler,
+Node.js — is reported with the exact command to hand to your admin. If Emacs is
+missing, `doom sync` is simply deferred until you have it.
+
+### Options
+
+| Flag | Effect |
+|---|---|
+| `--no-sudo`, `--user` | user-only installation, no privileges |
+| `--system` | installation through the package manager |
+| `--ui=tui\|gum\|plain` | interface (default: `tui`) |
+| `--gum` / `--no-gum` | shortcuts for `--ui=gum` / `--ui=plain` |
+| `-y`, `--yes` | accept every default, ask nothing |
+| `--check` | environment diagnostic — installs nothing |
+| `--skip-sync` | do not run `doom sync` |
+| `--no-download` | forbid every download (font, binaries, npm) |
+| `-h`, `--help` | usage |
 
 ## Layout
 
 ```
 yugen/
-├── install.sh        # interactive installer (gum)
+├── install.sh        # installer — built-in TUI, gum optional
 ├── doom/             # symlinked to ~/.config/doom
 │   ├── init.el       # modules
 │   ├── packages.el   # extra packages

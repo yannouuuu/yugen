@@ -19,6 +19,13 @@ omarchy-install-emacs      # installs emacs-wayland + systemd hooks
 The fallback clone in `~/.local/share/yugen/omarchy-emacs` serves as
 reference documentation — the AUR package remains the source of truth.
 
+> **User mode (`--no-sudo`).** The AUR package and `omarchy-install-emacs`
+> both need an administrator. In user mode `install.sh` only clones the
+> reference repository into `~/.local/share/yugen/omarchy-emacs` and records
+> `YUGEN_ENV="omarchy"`; the theme is picked up as soon as
+> `~/.config/emacs/themes/omarchy-theme.el` exists. Ask your admin for
+> `yay -S omarchy-emacs` if you want the live theme/font hooks.
+
 ## Coexistence with Doom
 
 This repo installs Doom in `~/.config/emacs`. The Omarchy integration

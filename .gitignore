@@ -1,0 +1,5 @@
+# Mémoire locale de l'assistant (notes de projet) — hors dépôt
+.workbuddy-ai/
+
+# Écrit par install.sh dans doom/ (lui-même lié à ~/.config/doom)
+doom/.yugen-env
