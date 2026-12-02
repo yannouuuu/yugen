@@ -9,7 +9,7 @@
 
        :ui
        doom                          ; la face de Doom Emacs
-       doom-dashboard                ; écran d'accueil
+       dashboard                     ; écran d'accueil
        doom-quit                     ; message de sortie
        hl-todo                       ; TODO/FIXME surlignés
        ligatures                     ; belle typographie (->, =>, …)
@@ -45,13 +45,14 @@
        (lookup +docsets)
        (lsp +eglot)                 ; client LSP léger
        (magit +forge)               ; git + issues/PRs GitHub
+       tree-sitter                  ; grammaires pour les modes -ts
 
        :lang
-       (cc +tree-sitter)            ; C / C++
-       java                         ; Java standard (jdtls via eglot)
-       (javascript +tree-sitter)    ; JS + TS
+       (cc +tree-sitter +lsp)       ; C / C++
+       (java +lsp)                  ; Java (jdtls via eglot)
+       (javascript +tree-sitter +lsp) ; JS + TS
        (org +pretty +attachments)   ; agenda, captures, notes
-       python
+       (python +lsp)
        rest                         ; client API REST (restclient)
        sh
 

@@ -1,0 +1,14 @@
+{
+  "name": "yugen-tui",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Interface d'installation de yugen (幽玄), bâtie sur OpenTUI",
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@opentui/core": "0.9.12"
+  }
+}

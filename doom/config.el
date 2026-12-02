@@ -46,12 +46,21 @@
 
 ;; ── Padding : fenêtre aérée, bordures douces ────────────────────────
 (add-to-list 'default-frame-alist '(internal-border-width . 14))
-(add-to-list 'default-frame-alist '(undecorated-round . t))
+(add-to-list 'default-frame-alist
+             (if (eq system-type 'darwin)
+                 '(undecorated-round . t)
+               '(undecorated . t)))
 (setq treemacs-width 34)
 
 ;; ── Thème ───────────────────────────────────────────────────────────
 (defvar +yugen/rose-bg "#f9f2f3" "Fond rosé très pâle.")
 (defvar +yugen/rose-accent "#b76e79" "Rose or — accent discret.")
+
+(require 'cl-lib)
+
+(defface +yugen/rose-accent-face
+  '((t (:foreground "#b76e79" :weight bold)))
+  "Rose or — accent discret pour les mots-clés NEXT.")
 
 (defun +yugen/apply-rose-filter (&rest _)
   "Applique un filtre rosé minimaliste par-dessus le thème de base.
@@ -64,14 +73,57 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
    `(mode-line ((t (:background "#f2e6e8"))))
    `(hl-line ((t (:background "#f3e7e9"))))))
 
-(if (eq +yugen-env 'omarchy)
-    ;; Omarchy : le thème est régénéré par `omarchy-theme-set' dans
-    ;; ~/.config/emacs/themes/ (paquet AUR omarchy-emacs). On s'y branche
-    ;; sans toucher à l'init.el géré par l'intégration.
-    (let ((themes-dir (expand-file-name "themes" user-emacs-directory)))
-      (when (file-exists-p (expand-file-name "omarchy-theme.el" themes-dir))
-        (add-to-list 'custom-theme-load-path themes-dir)
-        (setq doom-theme 'omarchy)))
+(defun +yugen/omarchy-theme-dir ()
+  "Retourne le dossier du thème Omarchy courant, ou nil."
+  (let ((dirs (list (expand-file-name "~/.local/state/omarchy/current/theme")
+                    (expand-file-name "~/.config/omarchy/current/theme"))))
+    (cl-find-if #'file-directory-p dirs)))
+
+(defun +yugen/omarchy-shim ()
+  "Retourne le fichier omarchy.el à charger, ou nil."
+  (let ((candidates (list (expand-file-name "omarchy.el" user-emacs-directory)
+                          "/usr/share/omarchy-emacs/config/omarchy.el")))
+    (cl-find-if #'file-exists-p candidates)))
+
+(defvar +yugen/omarchy-theme-directory (+yugen/omarchy-theme-dir)
+  "Dossier du thème Omarchy courant, s'il existe.")
+
+(defvar +yugen/omarchy-shim-file (+yugen/omarchy-shim)
+  "Shim omarchy.el, s'il existe.")
+
+(defun +yugen/setup-omarchy (&rest _)
+  "Charge le shim Omarchy et réapplique thème, police et padding."
+  (when (and +yugen/omarchy-shim-file (file-exists-p +yugen/omarchy-shim-file))
+    (load +yugen/omarchy-shim-file nil t))
+  (when (fboundp 'omarchy-apply-theme) (omarchy-apply-theme))
+  (when (fboundp 'omarchy-apply-font) (omarchy-apply-font))
+  (when (display-graphic-p)
+    (set-frame-parameter nil 'internal-border-width 14))
+  (setq default-frame-alist
+        (cons '(internal-border-width . 14)
+              (assq-delete-all 'internal-border-width default-frame-alist))))
+
+(defvar +yugen/omarchy-theme-p
+  (and (eq +yugen-env 'omarchy)
+       +yugen/omarchy-theme-directory
+       (file-exists-p (expand-file-name "omarchy-colors.el"
+                                        +yugen/omarchy-theme-directory))
+       (file-exists-p (expand-file-name "themes/omarchy-theme.el"
+                                        user-emacs-directory)))
+  "Non-nil si le thème Omarchy peut être utilisé.")
+
+(if +yugen/omarchy-theme-p
+    (progn
+      ;; omarchy-theme.el fait (require 'omarchy-colors) : le dossier du
+      ;; thème courant doit être dans load-path avant le chargement Doom.
+      (add-to-list 'load-path +yugen/omarchy-theme-directory)
+      (add-to-list 'custom-theme-load-path
+                   (expand-file-name "themes" user-emacs-directory))
+      (setq doom-theme 'omarchy)
+      ;; Le shim installe les watches thème/police. On le charge après l'init
+      ;; de Doom pour que la police Omarchy ne soit pas écrasée par doom-font.
+      (when (and +yugen/omarchy-shim-file (not noninteractive))
+        (add-hook 'doom-after-init-hook #'+yugen/setup-omarchy)))
   ;; Autonome : base claire + filtre rosé appliqué à chaque changement de thème.
   (setq doom-theme 'doom-nord-light)
   (add-hook 'enable-theme-functions #'+yugen/apply-rose-filter))
@@ -80,8 +132,15 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
 (after! eglot
   (setq eglot-autoshutdown t
         eglot-send-changes-idle-time 0.3)
-  ;; PostgreSQL : serveur sqls (AUR), installé par install.sh.
-  (add-to-list 'eglot-server-programs '(sql-mode . ("sqls"))))
+  ;; PostgreSQL : serveur sqls (AUR ou go install), installé par install.sh.
+  (add-to-list 'eglot-server-programs '(sql-mode . ("sqls")))
+  (when (executable-find "sqls")
+    (add-hook 'sql-mode-hook #'eglot-ensure))
+  ;; Doom ne branche pas eglot pour Java avec (+lsp) et (:tools lsp +eglot).
+  (when (or (executable-find "jdtls")
+            (executable-find "java-language-server"))
+    (add-hook 'java-mode-local-vars-hook #'eglot-ensure 'append)
+    (add-hook 'java-ts-mode-local-vars-hook #'eglot-ensure 'append)))
 
 ;; ── SQL ─────────────────────────────────────────────────────────────
 (after! sql
@@ -92,12 +151,13 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
 ;; ── Org : hub de productivité ───────────────────────────────────────
 ;; Tout vit dans ~/org. Raccourcis Doom : SPC o a (agenda), SPC X (capture).
 (setq org-directory "~/org/")
+(unless (file-directory-p org-directory)
+  (make-directory org-directory t))
 
 (after! org
-  ;; Agenda : tous les .org du répertoire, récursivement.
-  (setq org-agenda-files
-        (when (file-directory-p org-directory)
-          (directory-files-recursively org-directory "\\`[^.].*\\.org\\'"))
+  ;; Agenda : le dossier entier est scanné, y compris les fichiers créés
+  ;; après le démarrage (Org développe les dossiers de `org-agenda-files').
+  (setq org-agenda-files (list org-directory)
         org-log-done 'time
         org-tags-column -80
         org-agenda-tags-column -80
@@ -119,10 +179,6 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
           ("n" "Note" entry
            (file+headline +org-capture-notes-file "Notes")
            "* %?\n%U\n%i"))))
-
-(defface +yugen/rose-accent-face
-  '((t (:foreground "#b76e79" :weight bold)))
-  "Rose or — accent discret pour les mots-clés NEXT.")
 
 ;; ── Terminal : ghostel ──────────────────────────────────────────────
 (use-package! ghostel

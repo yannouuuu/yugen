@@ -3,3 +3,6 @@
 
 # Écrit par install.sh dans doom/ (lui-même lié à ~/.config/doom)
 doom/.yugen-env
+
+# Dépendances de l'interface OpenTUI, installées par install.sh
+tui/node_modules/

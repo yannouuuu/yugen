@@ -4,8 +4,9 @@
 ;; init.el sont installés automatiquement — ne pas les redéclarer ici.
 
 ;; Terminal propulsé par libghostty (moteur VT de Ghostty).
-;; Le module natif (Zig) est téléchargé automatiquement au premier
-;; lancement : M-x ghostel-download-module si besoin.
+;; Au premier lancement, Ghostel propose de télécharger le module natif
+;; (ghostel-module-auto-install vaut `ask` par défaut) ; sinon :
+;; M-x ghostel-download-module, ou M-x ghostel-module-compile avec Zig.
 (package! ghostel)
 
 ;; Intégration evil pour ghostel (navigation hjkl, ESC, curseur).
