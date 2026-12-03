@@ -723,8 +723,8 @@ PKG_ITEMS=(
   "lsp_ts|lang|TypeScript / JavaScript|typescript-language-server, par le gestionnaire de paquets ou par npm.|0|1"
   "java|lang|Java (JDK + jdtls)|OpenJDK, puis jdtls depuis l'AUR sur Arch (paru ou yay requis).|0|1"
   "lsp_sql|lang|SQL (sqls)|sqls : AUR sur Arch, sinon compilé avec Go.|0|0"
-  "font|tools|Police JetBrainsMono Nerd Font|Paquet ttf-jetbrains-mono-nerd, ou téléchargement dans ~/.local/share/fonts.|0|1"
-  "tools|tools|Formateurs et linters|shfmt, shellcheck, black, pytest et pip : ce que « doom doctor » réclame.|0|0"
+  "font|tools|Polices Nerd Font|JetBrainsMono Nerd Font, Symbols Nerd Font Mono et Symbola (repli Emacs, si disponible), ou téléchargement dans ~/.local/share/fonts.|0|1"
+  "tools|tools|Formateurs et linters|shfmt, shellcheck, black, pytest, nosetests, pip et pipenv : ce que « doom doctor » réclame.|0|0"
 )
 
 pkg_field() { # pkg_field "ligne" index
@@ -739,6 +739,18 @@ has_all() {
   for b in "$@"; do command -v "$b" >/dev/null 2>&1 || return 1; done
 }
 
+font_family_installed() {
+  command -v fc-list >/dev/null 2>&1 && fc-list 2>/dev/null | grep -i "JetBrainsMono Nerd" >/dev/null
+}
+
+nerd_symbols_installed() {
+  command -v fc-list >/dev/null 2>&1 && fc-list 2>/dev/null | grep -i "Symbols Nerd Font Mono" >/dev/null
+}
+
+symbola_installed() {
+  command -v fc-list >/dev/null 2>&1 && fc-list "" family 2>/dev/null | grep -i "Symbola" >/dev/null
+}
+
 pkg_installed() {
   case $1 in
     base) has_all git rg fd cc make ;;
@@ -748,8 +760,8 @@ pkg_installed() {
     lsp_ts) command -v typescript-language-server >/dev/null 2>&1 ;;
     java) has_all java jdtls ;;
     lsp_sql) command -v sqls >/dev/null 2>&1 ;;
-    font) command -v fc-list >/dev/null 2>&1 && fc-list 2>/dev/null | grep -i "JetBrainsMono Nerd" >/dev/null ;;
-    tools) has_all shfmt shellcheck black pytest ;;
+    font) font_family_installed && nerd_symbols_installed && symbola_installed ;;
+    tools) has_all shfmt shellcheck black pytest pipenv && { command -v nosetests >/dev/null 2>&1 || [[ -x $USER_BIN/nosetests ]]; } ;;
     *) return 1 ;;
   esac
 }
@@ -974,11 +986,15 @@ install_deps_pacman() {
   ((SEL_LSP_PYTHON)) && pkgs+=(pyright)
   ((SEL_LSP_TS)) && pkgs+=(typescript-language-server)
   ((SEL_JAVA)) && pkgs+=(jdk-openjdk)
-  # La police peut déjà être fournie par un paquet voisin (Omarchy installe
-  # ttf-jetbrains-mono-nerd-basic) : installer l'autre variante entre en
-  # conflit et fait échouer toute la transaction.
-  ((SEL_FONT)) && ! pkg_installed font && pkgs+=(ttf-jetbrains-mono-nerd)
-  ((SEL_TOOLS)) && pkgs+=(python-pip shfmt shellcheck python-black python-pytest)
+  if ((SEL_FONT)); then
+    # La police peut déjà être fournie par un paquet voisin (Omarchy installe
+    # ttf-jetbrains-mono-nerd-basic) : installer l'autre variante entre en
+    # conflit et fait échouer toute la transaction.
+    font_family_installed || pkgs+=(ttf-jetbrains-mono-nerd)
+    # Symbols Nerd Font Mono fournit les icônes réclamées par « doom doctor ».
+    nerd_symbols_installed || pkgs+=(ttf-nerd-fonts-symbols-mono)
+  fi
+  ((SEL_TOOLS)) && pkgs+=(python-pip python-pipenv shfmt shellcheck python-black python-pytest)
   ((${#pkgs[@]})) || { info "Aucun paquet système à installer."; return 0; }
 
   # Certains paquets n'existent pas sur toutes les architectures (shellcheck
@@ -1021,12 +1037,18 @@ install_deps_apt() {
     || { log_tail "$LOG_DIR/apt-update.log"; die "apt-get update a échoué."; }
   # clangd est un paquet séparé sur Debian/Ubuntu.
   ((SEL_LSP_C)) && apt_add_if clangd
-  ((SEL_FONT)) && apt_add_if fonts-jetbrains-mono
+  if ((SEL_FONT)); then
+    apt_add_if fonts-jetbrains-mono
+    # Repli Emacs (facultatif) : évite l'avertissement « Symbola » de doom doctor.
+    apt_add_if fonts-symbola
+  fi
   if ((SEL_TOOLS)); then
     apt_add_if shfmt
     apt_add_if shellcheck
     apt_add_if black
     apt_add_if python3-pytest
+    apt_add_if python3-venv
+    apt_add_if pipenv
   fi
   ui_spin "Installation des paquets (apt)…" "$LOG_DIR/apt.log" \
     "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}" \
@@ -1047,11 +1069,16 @@ install_deps_dnf() {
   ((${#pkgs[@]})) || { info "Aucun paquet système à installer."; return 0; }
   ((SEL_LSP_PYTHON)) && dnf_add_if pyright
   ((SEL_LSP_TS)) && dnf_add_if typescript-language-server
+  if ((SEL_FONT)); then
+    # Repli Emacs (facultatif) : évite l'avertissement « Symbola » de doom doctor.
+    dnf_add_if gdouros-symbola-fonts
+  fi
   if ((SEL_TOOLS)); then
     dnf_add_if shfmt
     dnf_add_if shellcheck
     dnf_add_if python3-black
     dnf_add_if python3-pytest
+    dnf_add_if pipenv
   fi
   ui_spin "Installation des paquets (dnf)…" "$LOG_DIR/dnf.log" \
     "${SUDO[@]}" dnf install -y "${pkgs[@]}" \
@@ -1173,35 +1200,132 @@ ensure_fd() {
   fi
 }
 
-# Nerd Font : packagée sous Arch (mode système), téléchargée sinon.
+# Nerd Fonts : packagées sous Arch (mode système), téléchargées sinon.
 # $1 = 1 pour forcer le téléchargement dans ~/.local (mode utilisateur).
 ensure_nerd_font() {
   local force=${1:-0}
   ((SEL_FONT)) || return 0
   if ((!force)) && [[ $PKG_MANAGER == pacman ]]; then return 0; fi
+
   # Sans -q : grep lit toute la sortie, sinon fc-list reçoit SIGPIPE et le
   # pipeline échoue sous pipefail alors que la police est bien là.
-  if command -v fc-list >/dev/null 2>&1 && fc-list 2>/dev/null | grep -i "JetBrainsMono Nerd" >/dev/null; then
-    return 0
-  fi
+  local need_text=0 need_icons=0
+  font_family_installed || need_text=1
+  nerd_symbols_installed || need_icons=1
+  ((need_text || need_icons)) || return 0
+
   if ((NO_DOWNLOAD)); then
-    warn "Téléchargements désactivés — installez JetBrainsMono Nerd Font manuellement."
+    warn "Téléchargements désactivés — installez les Nerd Fonts manuellement."
     return 0
   fi
   if ! command -v curl >/dev/null 2>&1; then
-    warn "curl absent — installez JetBrainsMono Nerd Font manuellement."
+    warn "curl absent — installez les Nerd Fonts manuellement."
     return 0
   fi
-  local dest="$FONT_DIR/JetBrainsMono"
+
+  local base=https://github.com/ryanoasis/nerd-fonts/releases/latest/download dest
+  if ((need_text)); then
+    dest="$FONT_DIR/JetBrainsMono"
+    mkdir -p "$dest"
+    if curl -fsSL -o "$dest/JetBrainsMono.tar.xz" "$base/JetBrainsMono.tar.xz" \
+       && tar -xJf "$dest/JetBrainsMono.tar.xz" -C "$dest" \
+       && rm -f "$dest/JetBrainsMono.tar.xz"; then
+      ok "JetBrainsMono Nerd Font installée dans $dest"
+    else
+      warn "Téléchargement de JetBrainsMono Nerd Font échoué — la police système sera utilisée."
+    fi
+  fi
+  if ((need_icons)); then
+    dest="$FONT_DIR/NerdFontsSymbolsOnly"
+    mkdir -p "$dest"
+    if curl -fsSL -o "$dest/NerdFontsSymbolsOnly.tar.xz" "$base/NerdFontsSymbolsOnly.tar.xz" \
+       && tar -xJf "$dest/NerdFontsSymbolsOnly.tar.xz" -C "$dest" \
+       && rm -f "$dest/NerdFontsSymbolsOnly.tar.xz"; then
+      ok "Symbols Nerd Font installée dans $dest"
+    else
+      warn "Téléchargement de Symbols Nerd Font échoué — les icônes de Doom resteront absentes."
+    fi
+  fi
+  command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || true
+}
+
+# Police de repli Emacs (facultative) : évite l'avertissement « Symbola » de
+# doom doctor. Sur Arch, ttf-symbola-free (AUR, CC0, sans dépendance fontforge)
+# est tenté d'abord ; sinon, téléchargement direct dans ~/.local/share/fonts.
+# $1 = 1 pour forcer l'installation utilisateur (sans AUR/sudo).
+ensure_symbola() {
+  local user_only=${1:-0}
+  ((SEL_FONT)) || return 0
+  symbola_installed && return 0
+
+  if ((!user_only)) && [[ $PKG_MANAGER == pacman ]] && [[ $EUID -ne 0 ]]; then
+    local helper
+    if helper=$(aur_helper); then
+      refresh_sudo
+      if ui_spin "Installation de ttf-symbola-free depuis l'AUR…" "$LOG_DIR/symbola.log" \
+          "$helper" -S --needed --noconfirm ttf-symbola-free; then
+        return 0
+      fi
+    fi
+  fi
+
+  if ((NO_DOWNLOAD)) || ! command -v curl >/dev/null 2>&1; then
+    warn "Symbola non installée (police de repli Emacs facultative)."
+    return 0
+  fi
+  local dest="$FONT_DIR/Symbola"
+  local url="https://fontlibrary.org/assets/fonts/symbola/cf81aeb303c13ce765877d31571dc5c7/3f379d2c4d719c3c76736f0990fcaee8/SymbolaRegular.ttf"
   mkdir -p "$dest"
-  if curl -fsSL -o "$dest/JetBrainsMono.tar.xz" \
-      https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz \
-     && tar -xJf "$dest/JetBrainsMono.tar.xz" -C "$dest" \
-     && rm -f "$dest/JetBrainsMono.tar.xz"; then
+  if curl -fsSL -o "$dest/Symbola.ttf" "$url"; then
     command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || true
-    ok "JetBrainsMono Nerd Font installée dans $dest"
+    ok "Symbola installée dans $dest"
   else
-    warn "Téléchargement de la Nerd Font échoué — l'interface restera avec la police système."
+    rm -f "$dest/Symbola.ttf"
+    warn "Téléchargement de Symbola échoué — police de repli Emacs absente."
+  fi
+}
+
+# Le paquet shellcheck n'existe pas sur Arch Linux ARM : on récupère le
+# binaire statique officiel quand le paquet est introuvable.
+ensure_shellcheck() {
+  ((SEL_TOOLS)) || return 0
+  command -v shellcheck >/dev/null 2>&1 && return 0
+  [[ $PKG_MANAGER == pacman ]] || return 0
+  local pat
+  case $(uname -m) in
+    aarch64) pat='linux\.aarch64\.tar\.xz' ;;
+    x86_64)  pat='linux\.x86_64\.tar\.xz' ;;
+    *) return 0 ;;
+  esac
+  install_user_tarball_bin koalaman/shellcheck "$pat" shellcheck \
+    || warn "shellcheck absent des dépôts et non téléchargé — linting sh dégradé."
+}
+
+# nose n'est plus packagé sur Arch et les distributions récentes (remplacé par
+# pynose, compatible Python 3.12+). On l'installe dans un venv isolé pour
+# respecter PEP 668 et satisfaire « doom doctor » (:lang python).
+ensure_nosetests() {
+  ((SEL_TOOLS)) || return 0
+  if command -v nosetests >/dev/null 2>&1 || [[ -x $USER_BIN/nosetests ]]; then
+    return 0
+  fi
+  if ((NO_DOWNLOAD)); then
+    warn "Téléchargements désactivés — nosetests non installé (pynose)."
+    return 0
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    warn "python3 absent — nosetests non installé."
+    return 0
+  fi
+  local venv="$USER_PREFIX/share/yugen/pynose"
+  mkdir -p "$USER_BIN" "$(dirname "$venv")"
+  if ui_spin "Installation de nosetests (pynose)…" "$LOG_DIR/pynose.log" \
+      bash -c 'python3 -m venv "$1" && "$1/bin/pip" install --quiet --upgrade pynose' _ "$venv" \
+     && [[ -x $venv/bin/nosetests ]]; then
+    ln -sf "$venv/bin/nosetests" "$USER_BIN/nosetests"
+    ok "nosetests installé dans $USER_BIN/nosetests"
+  else
+    warn "Échec de l'installation de pynose — nosetests absent (avertissement bénin dans doom doctor)."
   fi
 }
 
@@ -1235,8 +1359,11 @@ install_deps_system() {
   ensure_npm_lsps_system
   ensure_fd
   ensure_nerd_font 0
+  ensure_symbola 0
   ensure_jdtls_system
   ensure_sqls_system
+  ensure_shellcheck
+  ensure_nosetests
   if ((SEL_LSP_C)) && ! command -v clangd >/dev/null 2>&1; then
     warn "clangd absent — le LSP C sera dégradé (paquet clang ou clang-tools-extra)."
   fi
@@ -1327,7 +1454,7 @@ install_user_tarball_bin() { # repo  regex  binaire
   fi
   tmp=$(mktemp -d)
   if ! curl -fsSL -o "$tmp/pkg.tar.gz" "$url" \
-     || ! tar -xzf "$tmp/pkg.tar.gz" -C "$tmp"; then
+     || ! tar -xf "$tmp/pkg.tar.gz" -C "$tmp"; then
     warn "Téléchargement de $bin échoué."
     rm -rf "$tmp"
     return 1
@@ -1487,8 +1614,9 @@ install_deps_user() {
     warn "jdtls absent — le LSP Java restera dégradé (paquet AUR jdtls ou Eclipse jdtls manuel)."
   fi
 
-  # 4) Police.
+  # 4) Polices.
   ensure_nerd_font 1
+  ensure_symbola 1
 
   # 5) Ce qui reste impossible sans administrateur : on le dit clairement.
   report_system_tools
@@ -1666,7 +1794,8 @@ setup_omarchy() {
   section "Intégration Omarchy"
   if command -v omarchy-emacs-setup >/dev/null 2>&1; then
     info "Configuration d'omarchy-emacs (shim, thème et hooks)…"
-    if ui_spin "omarchy-emacs-setup…" "$LOG_DIR/omarchy-setup.log" omarchy-emacs-setup; then
+    if ui_spin "omarchy-emacs-setup…" "$LOG_DIR/omarchy-setup.log" \
+        bash -c 'omarchy-emacs-setup </dev/null'; then
       if [[ -f "$DOOM_DIR/themes/omarchy-theme.el" ]] && omarchy_theme_ready; then
         ok "omarchy-emacs configuré — thème et police synchronisés."
       else
@@ -1725,6 +1854,17 @@ run_doom_sync() {
       || { tail -n 30 "$LOG_DIR/doom-sync-retry.log" >&2; die "doom sync a échoué."; }
   fi
   ok "doom sync terminé."
+}
+
+# Si le daemon emacs.service tourne déjà (cas par défaut sur Omarchy), on le
+# redémarre pour qu'il charge la nouvelle configuration et les hooks Omarchy.
+restart_emacs_daemon_if_active() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  if systemctl --user is-active --quiet emacs.service 2>/dev/null; then
+    ui_spin "Redémarrage du daemon Emacs (emacs.service)…" "$LOG_DIR/emacs-daemon.log" \
+      systemctl --user restart emacs.service \
+      || warn "Impossible de redémarrer emacs.service — lancez : systemctl --user restart emacs.service"
+  fi
 }
 
 final_message() {
@@ -1909,6 +2049,7 @@ run_worker() {
   if [[ $YUGEN_ENV == omarchy ]]; then setup_omarchy; fi
   write_env_file
   run_doom_sync
+  restart_emacs_daemon_if_active
   ui_emit end 'ok'
   return 0
 }
@@ -1968,6 +2109,7 @@ main() {
   if [[ $YUGEN_ENV == omarchy ]]; then setup_omarchy; fi
   write_env_file
   run_doom_sync
+  restart_emacs_daemon_if_active
   echo
   final_message
 }
