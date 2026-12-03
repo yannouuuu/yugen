@@ -974,7 +974,10 @@ install_deps_pacman() {
   ((SEL_LSP_PYTHON)) && pkgs+=(pyright)
   ((SEL_LSP_TS)) && pkgs+=(typescript-language-server)
   ((SEL_JAVA)) && pkgs+=(jdk-openjdk)
-  ((SEL_FONT)) && pkgs+=(ttf-jetbrains-mono-nerd)
+  # La police peut déjà être fournie par un paquet voisin (Omarchy installe
+  # ttf-jetbrains-mono-nerd-basic) : installer l'autre variante entre en
+  # conflit et fait échouer toute la transaction.
+  ((SEL_FONT)) && ! pkg_installed font && pkgs+=(ttf-jetbrains-mono-nerd)
   ((SEL_TOOLS)) && pkgs+=(python-pip shfmt shellcheck python-black python-pytest)
   ((${#pkgs[@]})) || { info "Aucun paquet système à installer."; return 0; }
 
