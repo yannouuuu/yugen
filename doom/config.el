@@ -73,6 +73,13 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
    `(mode-line ((t (:background "#f2e6e8"))))
    `(hl-line ((t (:background "#f3e7e9"))))))
 
+;; Dans Doom Emacs, `user-emacs-directory' est redirigé vers .local/cache/.
+;; Le vrai dossier ~/.config/emacs/ (où omarchy-emacs dépose omarchy.el et
+;; themes/omarchy-theme.el) est `doom-emacs-dir'.
+(defvar +yugen/emacs-dir
+  (or (bound-and-true-p doom-emacs-dir) user-emacs-directory)
+  "Racine de la configuration Emacs (~/.config/emacs/).")
+
 (defun +yugen/omarchy-theme-dir ()
   "Retourne le dossier du thème Omarchy courant, ou nil."
   (let ((dirs (list (expand-file-name "~/.local/state/omarchy/current/theme")
@@ -81,7 +88,7 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
 
 (defun +yugen/omarchy-shim ()
   "Retourne le fichier omarchy.el à charger, ou nil."
-  (let ((candidates (list (expand-file-name "omarchy.el" user-emacs-directory)
+  (let ((candidates (list (expand-file-name "omarchy.el" +yugen/emacs-dir)
                           "/usr/share/omarchy-emacs/config/omarchy.el")))
     (cl-find-if #'file-exists-p candidates)))
 
@@ -91,17 +98,28 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
 (defvar +yugen/omarchy-shim-file (+yugen/omarchy-shim)
   "Shim omarchy.el, s'il existe.")
 
-(defun +yugen/setup-omarchy (&rest _)
-  "Charge le shim Omarchy et réapplique thème, police et padding."
-  (when (and +yugen/omarchy-shim-file (file-exists-p +yugen/omarchy-shim-file))
-    (load +yugen/omarchy-shim-file nil t))
-  (when (fboundp 'omarchy-apply-theme) (omarchy-apply-theme))
-  (when (fboundp 'omarchy-apply-font) (omarchy-apply-font))
-  (when (display-graphic-p)
-    (set-frame-parameter nil 'internal-border-width 14))
+(defun +yugen/restore-omarchy-padding (&rest _)
+  "Maintient le padding yugen (14px) après les rechargements d'omarchy.el."
+  (dolist (frame (frame-list))
+    (when (display-graphic-p frame)
+      (set-frame-parameter frame 'internal-border-width 14)))
   (setq default-frame-alist
         (cons '(internal-border-width . 14)
               (assq-delete-all 'internal-border-width default-frame-alist))))
+
+(defun +yugen/setup-omarchy (&rest _)
+  "Charge le shim Omarchy (thème, police et watchers) puis restaure le padding."
+  (when (and +yugen/omarchy-shim-file (file-exists-p +yugen/omarchy-shim-file))
+    (load +yugen/omarchy-shim-file nil t))
+  (when (fboundp 'omarchy-apply-theme)
+    (advice-add 'omarchy-apply-theme :after #'+yugen/restore-omarchy-padding))
+  (+yugen/restore-omarchy-padding))
+
+(defun +yugen/setup-omarchy-frame (&rest _)
+  "Réapplique police et padding Omarchy sur une nouvelle fenêtre emacsclient."
+  (when (fboundp 'omarchy-apply-font)
+    (omarchy-apply-font))
+  (+yugen/restore-omarchy-padding))
 
 (defvar +yugen/omarchy-theme-p
   (and (eq +yugen-env 'omarchy)
@@ -109,7 +127,7 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
        (file-exists-p (expand-file-name "omarchy-colors.el"
                                         +yugen/omarchy-theme-directory))
        (file-exists-p (expand-file-name "themes/omarchy-theme.el"
-                                        user-emacs-directory)))
+                                        +yugen/emacs-dir)))
   "Non-nil si le thème Omarchy peut être utilisé.")
 
 (if +yugen/omarchy-theme-p
@@ -118,12 +136,15 @@ Volontairement limité à quelques faces : un voile, pas un déguisement."
       ;; thème courant doit être dans load-path avant le chargement Doom.
       (add-to-list 'load-path +yugen/omarchy-theme-directory)
       (add-to-list 'custom-theme-load-path
-                   (expand-file-name "themes" user-emacs-directory))
+                   (expand-file-name "themes" +yugen/emacs-dir))
       (setq doom-theme 'omarchy)
       ;; Le shim installe les watches thème/police. On le charge après l'init
       ;; de Doom pour que la police Omarchy ne soit pas écrasée par doom-font.
       (when (and +yugen/omarchy-shim-file (not noninteractive))
-        (add-hook 'doom-after-init-hook #'+yugen/setup-omarchy)))
+        (add-hook 'doom-after-init-hook #'+yugen/setup-omarchy)
+        ;; En mode daemon (emacs.service), Doom réapplique doom-font à la
+        ;; création de la première fenêtre emacsclient (profondeur -100).
+        (add-hook 'server-after-make-frame-hook #'+yugen/setup-omarchy-frame 90)))
   ;; Autonome : base claire + filtre rosé appliqué à chaque changement de thème.
   (setq doom-theme 'doom-nord-light)
   (add-hook 'enable-theme-functions #'+yugen/apply-rose-filter))
