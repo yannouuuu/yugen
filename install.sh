@@ -995,8 +995,11 @@ install_deps_pacman() {
   fi
   ((${#available[@]})) || { info "Aucun paquet disponible à installer."; return 0; }
 
+  # Pas de -Syu : Omarchy interdit les mises à jour système directes (elles
+  # doivent passer par « omarchy update »). Une installation ciblée avec -S
+  # suffit, sans embarquer tout le système dans la transaction.
   ui_spin "Installation des paquets (pacman)…" "$LOG_DIR/pacman.log" \
-    "${SUDO[@]}" pacman -Syu --needed --noconfirm --noprogressbar "${available[@]}" \
+    "${SUDO[@]}" pacman -S --needed --noconfirm --noprogressbar "${available[@]}" \
     || { log_tail "$LOG_DIR/pacman.log"; die "pacman a échoué."; }
 }
 
