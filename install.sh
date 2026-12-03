@@ -977,8 +977,23 @@ install_deps_pacman() {
   ((SEL_FONT)) && pkgs+=(ttf-jetbrains-mono-nerd)
   ((SEL_TOOLS)) && pkgs+=(python-pip shfmt shellcheck python-black python-pytest)
   ((${#pkgs[@]})) || { info "Aucun paquet système à installer."; return 0; }
+
+  # Certains paquets n'existent pas sur toutes les architectures (shellcheck
+  # manque sur Arch Linux ARM, par exemple). Un seul nom introuvable fait
+  # échouer toute la transaction pacman : on retire les absents, on prévient,
+  # et on installe le reste.
+  local p
+  local -a available=() missing=()
+  for p in "${pkgs[@]}"; do
+    if pacman -Si "$p" >/dev/null 2>&1; then available+=("$p"); else missing+=("$p"); fi
+  done
+  if ((${#missing[@]})); then
+    warn "Paquets introuvables dans les dépôts — ignorés : ${missing[*]}"
+  fi
+  ((${#available[@]})) || { info "Aucun paquet disponible à installer."; return 0; }
+
   ui_spin "Installation des paquets (pacman)…" "$LOG_DIR/pacman.log" \
-    "${SUDO[@]}" pacman -Syu --needed --noconfirm --noprogressbar "${pkgs[@]}" \
+    "${SUDO[@]}" pacman -Syu --needed --noconfirm --noprogressbar "${available[@]}" \
     || { log_tail "$LOG_DIR/pacman.log"; die "pacman a échoué."; }
 }
 
