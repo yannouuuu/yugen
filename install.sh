@@ -1568,7 +1568,21 @@ ui_checklist() {
 # plain ou avec -y, les valeurs par défaut de PKG_ITEMS s'appliquent.
 choose_packages() {
   ((SELECTION_MADE)) && return 0
-  if ((ASSUME_YES)) || [[ $UI_MODE == plain ]] || ! ui_tty_ok; then return 0; fi
+  if ((ASSUME_YES)) || [[ $UI_MODE == plain ]] || ! ui_tty_ok; then
+    # Sans question, les défauts de PKG_ITEMS s'appliquent — mais on retire
+    # ce qui n'est pas installable dans ce mode (même règle que l'interface),
+    # sinon un mode utilisateur réclame npm ou clangd à l'administrateur.
+    local i id var
+    for i in "${!PKG_ITEMS[@]}"; do
+      [[ $(pkg_field "${PKG_ITEMS[i]}" 4) == 1 ]] && continue
+      id=$(pkg_field "${PKG_ITEMS[i]}" 0)
+      pkg_locked "$id" "$i" || continue
+      pkg_installed "$id" && continue
+      var=$(pkg_sel_var "$id")
+      printf -v "$var" '%s' 0
+    done
+    return 0
+  fi
   section "Paquets"
   ui_checklist "Quels paquets installer ?" || die "Installation annulée."
   SELECTION_MADE=1
